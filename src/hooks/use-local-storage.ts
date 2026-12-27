@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Result } from "neverthrow";
 import { safeJsonParse } from "@/lib/utils";
 
-type SetValue<T> = (value: T | ((val: T) => T)) => void;
+type SetValue<T> = (value: T) => boolean;
 
 function useLocalStorage<T>(key: string, initialValue: T): [T, SetValue<T>] {
   const readValueFromStorage = useCallback((): T => {
@@ -33,27 +33,19 @@ function useLocalStorage<T>(key: string, initialValue: T): [T, SetValue<T>] {
   const [storedValue, setStoredValue] = useState<T>(readValueFromStorage);
 
   const setValue: SetValue<T> = useCallback(
-    (valueOrFn) => {
-      setStoredValue((prevValue) => {
-        const valueToStore =
-          valueOrFn instanceof Function ? valueOrFn(prevValue) : valueOrFn;
-
-        if (typeof window !== "undefined") {
-          Result.fromThrowable(
-            () => {
-              window.localStorage.setItem(key, JSON.stringify(valueToStore));
-              window.dispatchEvent(new Event("local-storage"));
-            },
-            (e) => e as Error
-          )().mapErr((error) => {
-            console.warn(
-              `[useLocalStorage] Error setting localStorage key “${key}”:`,
-              error
-            );
-          });
-        }
-        return valueToStore;
-      });
+    (value) => {
+      setStoredValue(value);
+      if (typeof window === "undefined") return false;
+      const saved = Result.fromThrowable(
+        () => window.localStorage.setItem(key, JSON.stringify(value)),
+        (e) => e as Error
+      )();
+      if (saved.isErr()) {
+        console.warn(`[useLocalStorage] Error setting localStorage key “${key}”:`, saved.error);
+        return false;
+      }
+      window.dispatchEvent(new Event("local-storage"));
+      return true;
     },
     [key]
   );

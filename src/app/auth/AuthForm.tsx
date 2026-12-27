@@ -2,6 +2,8 @@
 "use client";
 
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { authDestination } from "@/lib/auth/destination";
+import { ANALYTICS_CONSENT_CHANGED_EVENT } from "@/lib/analytics/consent";
 import { fromPromise } from "neverthrow";
 import { Auth } from "@supabase/auth-ui-react";
 import { ThemeSupa } from "@supabase/auth-ui-shared";
@@ -13,6 +15,12 @@ import {
   markSignupSubmitted,
   trackAcquisitionEvent,
 } from "@/lib/analytics/acquisition";
+
+function captureSignupForm() {
+  if (document.getElementById("auth-sign-up")) {
+    void trackAcquisitionEvent(ACQUISITION_EVENT_NAMES.signupFormViewed, {});
+  }
+}
 
 type AuthViewType =
   | "sign_in"
@@ -26,6 +34,8 @@ export default function AuthForm() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const nextUrl = authDestination(searchParams.get("next"));
+  const callbackUrl = `${process.env.NEXT_PUBLIC_BASE_URL}/auth/callback`;
 
   const [authView, setAuthView] = useState<AuthViewType>("sign_in");
 
@@ -66,12 +76,9 @@ export default function AuthForm() {
   }, []);
 
   useEffect(() => {
-    if (authView === "sign_up") {
-      void trackAcquisitionEvent(
-        ACQUISITION_EVENT_NAMES.signupFormViewed,
-        {}
-      );
-    }
+    captureSignupForm();
+    window.addEventListener(ANALYTICS_CONSENT_CHANGED_EVENT, captureSignupForm);
+    return () => window.removeEventListener(ANALYTICS_CONSENT_CHANGED_EVENT, captureSignupForm);
   }, [authView]);
 
   useEffect(() => {
@@ -85,8 +92,7 @@ export default function AuthForm() {
     const { data: authListener } = supabase.auth.onAuthStateChange(
       (event) => {
         if (event === "SIGNED_IN") {
-          const nextUrl = searchParams.get("next") || "/";
-          router.push(nextUrl);
+          router.replace(nextUrl);
           router.refresh();
         }
       }
@@ -104,8 +110,7 @@ export default function AuthForm() {
       );
 
       if (user) {
-        const nextUrl = searchParams.get("next") || "/";
-        router.push(nextUrl);
+        router.replace(nextUrl);
         router.refresh();
       }
     };
@@ -117,7 +122,7 @@ export default function AuthForm() {
     return () => {
       authListener?.subscription.unsubscribe();
     };
-  }, [supabase, router, searchParams]);
+  }, [supabase, router, nextUrl]);
 
   if (!supabase) {
     return (
@@ -136,14 +141,20 @@ export default function AuthForm() {
 
   return (
     <div
-      onSubmitCapture={() => {
-        if (authView === "sign_up") {
+      onSubmitCapture={(event) => {
+        if (event.target instanceof HTMLFormElement && event.target.id === "auth-sign-up") {
           void markSignupSubmitted("email");
         }
       }}
       onClickCapture={(event) => {
-        if (authView !== "sign_up") return;
-        const button = (event.target as HTMLElement).closest("button");
+        const target = event.target as HTMLElement;
+        // Supabase UI can switch forms internally without changing the URL hash.
+        if (target.closest('a[href="#auth-sign-up"]')) {
+          requestAnimationFrame(captureSignupForm);
+          return;
+        }
+        if (!event.currentTarget.querySelector("form#auth-sign-up")) return;
+        const button = target.closest("button");
         if (button?.textContent?.toLowerCase().includes("google")) {
           void markSignupSubmitted("google");
         }
@@ -166,7 +177,7 @@ export default function AuthForm() {
         }}
         view={authView}
         providers={['google']}
-        redirectTo={`${process.env.NEXT_PUBLIC_BASE_URL}/auth/callback`}
+        redirectTo={nextUrl === "/compass" ? callbackUrl : `${callbackUrl}?next=${encodeURIComponent(nextUrl)}`}
         localization={{
           variables: {
             sign_in: {

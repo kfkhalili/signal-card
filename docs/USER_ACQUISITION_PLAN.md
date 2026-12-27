@@ -5,8 +5,8 @@
 account and reach a first useful research action.  
 **North-star metric:** Weekly activated new users.
 
-An **activated new user** is a newly registered user who, within 24 hours,
-opens a company from Compass or adds a company to Workspace. Signup count remains
+An **activated new user** is a newly confirmed user who, within 24 hours,
+loads a company profile or saves a new card to Workspace. Signup count remains
 important, but it is not sufficient by itself: attracting people who never see
 the product's value would optimize the wrong outcome.
 
@@ -55,8 +55,8 @@ this as a release-blocking constraint, not a copy preference.
   explicitly accepts analytics.
 - Signup supports email and Google, but confirmed users are forced through a
   separate profile-completion form before reaching the product.
-- Profile completion redirects to Workspace even though the authenticated home
-  page and current product strategy lead with Compass.
+- Profile completion previously sent new users to an empty Workspace. The
+  default is now Compass, with explicit protected destinations preserved.
 - Features, Help, Blog, Pricing, API, and Status include unfinished or
   unverified claims. Several are included in the sitemap despite being
   placeholders.
@@ -84,6 +84,7 @@ Minimum reporting:
 - Visitor → signup CTA click rate
 - CTA click → signup form completion rate
 - Signup submission → confirmed account rate
+- Confirmed account → first research action within 24 hours, including direct links
 - Confirmed account → first Compass view rate
 - First Compass view → first research action rate
 - Visitor → activated account rate
@@ -173,6 +174,12 @@ records or personal properties were retrieved. Interpret Google
 button click, while `acquisition_account_confirmed` remains the completed-signup
 measure. Traffic is still too small for acquisition decisions, so retain the
 instrumentation and let the baseline accumulate.
+
+**P0 follow-up, 2026-12-27 — implementation ready for production verification.**
+Q4 confirmed accounts were missing from the opt-in funnel. Use Supabase for
+aggregate confirmations and PostHog for observable activation. A URL alone or
+an attempted save is insufficient evidence. Use the v2 definitions in
+[Acquisition analytics](./ACQUISITION_ANALYTICS.md) for new cohorts.
 
 #### UA0.3 — Remove misleading public claims and dead acquisition surfaces
 
@@ -294,7 +301,7 @@ without breaking ownership, security, or existing profiles.
 
 #### UA2.3 — Align every first-session route
 
-- Send new and returning users to Compass unless they explicitly requested a
+- [x] Send new and returning users to Compass unless they explicitly requested a
   different protected page.
 - Change empty Workspace guidance to lead back to Compass.
 - Preserve a clear path from Compass to company analysis and Workspace.
@@ -418,7 +425,6 @@ Recommended defaults are in bold.
 
 ## Immediate next step
 
-Verify **UA1.2** against its performance and comprehension gate, then begin
-**UA1.3** with one bounded trust increment: add a short methodology summary and
-clear limitations without exposing provider-derived values or proprietary
-weights.
+Verify the P0 handoff and v2 events after deployment with one consented email
+signup and one Google signup. Check the default Compass route and an explicit
+company link. Keep the username requirement unchanged until this is verified.

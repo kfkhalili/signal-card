@@ -3,12 +3,14 @@
 
 import { useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
+import { trackFirstResearchAction } from "@/lib/analytics/acquisition";
 import type { CardType } from "@/components/game/cards/base-card/base-card.types";
 import { getCardInitializer, type CardInitializationContext } from "@/components/game/cardInitializer.types";
 import "@/components/game/cards/initializers";
 import { rehydrateCardFromStorage } from "@/components/game/cardRehydration";
 import type { DisplayableCard } from "@/components/game/types";
 import { Result } from "neverthrow";
+import type { User } from "@supabase/supabase-js";
 
 const WORKSPACE_LOCAL_STORAGE_KEY = "finSignal-mainWorkspace-v1";
 
@@ -45,7 +47,7 @@ function getCurrentWorkspaceCards(): DisplayableCard[] {
 /**
  * Saves workspace cards to localStorage and triggers update event
  */
-function saveWorkspaceCards(cards: DisplayableCard[]): void {
+function saveWorkspaceCards(cards: DisplayableCard[], user: User | null): void {
   if (typeof window === "undefined") {
     return;
   }
@@ -62,6 +64,7 @@ function saveWorkspaceCards(cards: DisplayableCard[]): void {
       WORKSPACE_LOCAL_STORAGE_KEY,
       JSON.stringify(cardsToStore)
     );
+    void trackFirstResearchAction(user, "workspace_added");
 
     // Trigger storage event so workspace page can update if it's open
     window.dispatchEvent(new Event("local-storage"));
@@ -75,7 +78,7 @@ function saveWorkspaceCards(cards: DisplayableCard[]): void {
  * Adds cards directly to localStorage without navigation.
  */
 export function useAddCardToWorkspace() {
-  const { supabase } = useAuth();
+  const { supabase, user } = useAuth();
 
   const addCard = useCallback(
     async (symbol: string, cardTypes: CardType[] = ["profile"]) => {
@@ -141,10 +144,10 @@ export function useAddCardToWorkspace() {
       // Add new cards to workspace (prepend to beginning)
       if (newCards.length > 0) {
         const updatedCards = [...newCards, ...currentCards];
-        saveWorkspaceCards(updatedCards);
+        saveWorkspaceCards(updatedCards, user);
       }
     },
-    [supabase]
+    [supabase, user]
   );
 
   const addCards = useCallback(
@@ -215,10 +218,10 @@ export function useAddCardToWorkspace() {
       // Save all new cards to workspace
       if (newCards.length > 0) {
         const updatedCards = [...newCards, ...getCurrentWorkspaceCards()];
-        saveWorkspaceCards(updatedCards);
+        saveWorkspaceCards(updatedCards, user);
       }
     },
-    [supabase]
+    [supabase, user]
   );
 
   return { addCard, addCards };

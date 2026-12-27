@@ -25,7 +25,7 @@ Never expose a PostHog personal API key.
 | 4 | `acquisition_signup_submitted` | `auth_method` |
 | 5 | `acquisition_account_confirmed` | `auth_method` |
 | 6 | `acquisition_first_compass_view` | none |
-| 7 | `acquisition_first_research_action` | `research_action` |
+| 7 | `acquisition_first_research_action` | `research_action`, `within_24h_of_confirmation` |
 | 8 | `acquisition_seven_day_return` | none |
 
 Tickered adds only these controlled fields to the events:
@@ -62,9 +62,26 @@ the allowlist above.
 
 ## Internal reports
 
-Create one PostHog funnel named **Acquisition — activated new user** with events
-1 through 7 in the order above and a 24-hour conversion window. Use unique
-users and create breakdown views for:
+Use aggregate Supabase Auth confirmations for the total number of confirmed
+accounts. PostHog measures only the consenting, observable subset. Never treat
+a missing event as proof that an account did nothing.
+
+For **Acquisition — activated new user**, filter to `schema_version = ua0.2-v2`.
+Count unique accounts with event 5 followed by event 7 within 24 hours, with
+`within_24h_of_confirmation = true`. The boolean uses the Supabase confirmation
+time locally, so delayed consent cannot extend the window. No timestamp is sent
+as a custom property. Allow each cohort 24 hours to mature.
+
+- Event 4 measures intent. A Google button click is not a completed signup.
+- Event 5 requires a signed-in email or Google account confirmed in the last
+  24 hours. It does not depend on a signup marker surviving a browser change.
+- Event 6 requires visible ranking results. Measure 5 → 6 → 7 separately,
+  since a direct company or Workspace link can legitimately skip Compass.
+- Event 7 requires a validated company with a matching loaded profile, or
+  a successful new Workspace save. Count once per account in reports, even
+  across devices. Duplicate attempts, failed saves and rehydration do not count.
+
+Use events 1–5 separately to diagnose signup friction. Break down by:
 
 - `acquisition_source`
 - `device_class`
@@ -91,6 +108,9 @@ typed event only when the acquisition plan explicitly requires it.
 5. Inspect every captured property. Stop the release if any disallowed value or
    provider-derived data appears.
 6. Withdraw consent on `/cookies` and confirm further capture stops.
+7. Repeat with an explicit company link and verify the destination survives
+   sign-in and profile completion. Verify the configured Supabase redirect
+   allowlist and email template preserve `next` when supplied.
 
 Automated tests cover fail-closed consent, deduplication, opaque identity,
 route grouping, the eight-event contract, and the forbidden-property boundary.

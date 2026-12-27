@@ -1,5 +1,6 @@
 // src/app/auth/callback/route.ts
-import { createSupabaseServerClient } from "@/lib/supabase/server"; // Ensure this path is correct
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { authDestination } from "@/lib/auth/destination";
 import { fromPromise } from "neverthrow";
 import { NextResponse } from "next/server";
 
@@ -7,8 +8,7 @@ export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
   const origin = requestUrl.origin;
-  // If "next" is in param, use it as the redirect URL, otherwise default to '/'
-  const next = requestUrl.searchParams.get("next") ?? "/";
+  const next = authDestination(requestUrl.searchParams.get("next"));
 
   if (code) {
     const supabase = await createSupabaseServerClient();

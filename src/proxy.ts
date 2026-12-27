@@ -2,6 +2,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { fromPromise } from "neverthrow";
 import { NextResponse, type NextRequest } from "next/server";
+import { authDestination } from "@/lib/auth/destination";
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname } = request.nextUrl;
@@ -69,7 +70,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     () => null
   );
 
-  if (user) {
+  if (user && pathname !== "/auth/callback" && pathname !== "/auth/confirm") {
     const profileResult = await fromPromise(
       supabase
         .from("user_profiles")
@@ -92,8 +93,15 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
     if (profile && !profile.is_profile_complete && pathname !== '/auth/complete-profile') {
       const url = request.nextUrl.clone();
-      url.pathname = '/auth/complete-profile';
-      return NextResponse.redirect(url);
+      const next = pathname === "/auth" ? url.searchParams.get("next") : pathname;
+      url.pathname = "/auth/complete-profile";
+      url.search = "";
+      url.searchParams.set("next", authDestination(next));
+      const redirect = NextResponse.redirect(url);
+      for (const cookie of supabaseResponse.cookies.getAll()) {
+        redirect.cookies.set(cookie);
+      }
+      return redirect;
     }
   }
 

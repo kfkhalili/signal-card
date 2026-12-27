@@ -6,6 +6,15 @@ const mockPosthog = {
   identify: jest.fn(),
   reset: jest.fn(),
 };
+const mockUser = {
+  id: "00000000-0000-4000-8000-000000000008",
+  app_metadata: { provider: "email" },
+  email_confirmed_at: new Date().toISOString(),
+};
+
+jest.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ user: mockUser, isLoading: false }),
+}));
 
 jest.mock("posthog-js", () => ({
   __esModule: true,
@@ -14,16 +23,19 @@ jest.mock("posthog-js", () => ({
 
 import {
   ACQUISITION_EVENT_NAMES,
-  completePendingSignup,
+  trackConfirmedAccount,
   getDeviceClass,
   getPathGroup,
   identifyAcquisitionUser,
   markSignupSubmitted,
   optOutAcquisitionAnalytics,
   trackAcquisitionEvent,
+  trackFirstResearchAction,
   trackSevenDayReturn,
 } from "@/lib/analytics/acquisition";
 import { writeAnalyticsConsent } from "@/lib/analytics/consent";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { useResearchView } from "@/hooks/useResearchView";
 
 const forbiddenPropertyNames = new Set([
   "email",
@@ -94,20 +106,15 @@ describe("acquisition analytics", () => {
       {}
     );
     await markSignupSubmitted("email");
-    await completePendingSignup("00000000-0000-4000-8000-000000000001");
+    const id = "00000000-0000-4000-8000-000000000001";
+    const user = { ...mockUser, id };
+    await trackConfirmedAccount(user);
     await trackAcquisitionEvent(
       ACQUISITION_EVENT_NAMES.firstCompassView,
       {}
     );
-    await trackAcquisitionEvent(
-      ACQUISITION_EVENT_NAMES.firstResearchAction,
-      { research_action: "company_opened" }
-    );
-
-    await trackAcquisitionEvent(
-      ACQUISITION_EVENT_NAMES.firstResearchAction,
-      { research_action: "workspace_added" }
-    );
+    await trackFirstResearchAction(user, "company_opened");
+    await trackFirstResearchAction(user, "workspace_added");
 
     const capturedNames = mockPosthog.capture.mock.calls.map(([name]) => name);
     expect(capturedNames).toEqual([
@@ -134,6 +141,58 @@ describe("acquisition analytics", () => {
         expect(forbiddenPropertyNames).not.toContain(property);
       }
     }
+  });
+
+  it("uses a recent verified account without a signup click and ignores older or unconfirmed accounts", async () => {
+    const now = new Date().toISOString();
+    const user = {
+      id: "00000000-0000-4000-8000-000000000004",
+      app_metadata: { provider: "google" },
+      email_confirmed_at: now,
+    };
+    expect(await trackConfirmedAccount(user)).toBe(false);
+    expect(await trackFirstResearchAction(user, "workspace_added")).toBe(false);
+    expect(mockPosthog.capture).not.toHaveBeenCalled();
+    writeAnalyticsConsent("accepted");
+    expect(await trackConfirmedAccount(user)).toBe(true);
+    expect(await trackConfirmedAccount(user)).toBe(false);
+    expect(mockPosthog.capture).toHaveBeenCalledWith(
+      ACQUISITION_EVENT_NAMES.accountConfirmed, expect.objectContaining({ auth_method: "google" })
+    );
+    const other = { ...user, id: "00000000-0000-4000-8000-000000000005", email_confirmed_at: "2020-01-01" };
+    await markSignupSubmitted("google");
+    expect(await trackConfirmedAccount(other)).toBe(false);
+    expect(await trackConfirmedAccount({ ...other, email_confirmed_at: undefined })).toBe(false);
+    expect(await trackFirstResearchAction(null, "workspace_added")).toBe(false);
+    expect(await trackFirstResearchAction(other, "workspace_added")).toBe(true);
+    expect(mockPosthog.capture).toHaveBeenLastCalledWith(
+      ACQUISITION_EVENT_NAMES.firstResearchAction,
+      expect.objectContaining({ within_24h_of_confirmation: false })
+    );
+  });
+
+  it("waits for loaded results and consent, then orders confirmation before views", async () => {
+    const { rerender } = renderHook(
+      ({ view, ready }: { view: "compass" | "company"; ready: boolean }) =>
+        useResearchView(view, ready),
+      { initialProps: { view: "compass" as "compass" | "company", ready: false } }
+    );
+    rerender({ view: "compass", ready: true });
+    expect(mockPosthog.capture).not.toHaveBeenCalled();
+    await act(async () => { writeAnalyticsConsent("accepted"); });
+    await waitFor(() => expect(mockPosthog.capture).toHaveBeenCalledTimes(2));
+    rerender({ view: "company", ready: false });
+    expect(mockPosthog.capture).toHaveBeenCalledTimes(2);
+    rerender({ view: "company", ready: true });
+    await waitFor(() => expect(mockPosthog.capture).toHaveBeenCalledTimes(3));
+    expect(mockPosthog.capture.mock.calls.map(([name]) => name)).toEqual([
+      ACQUISITION_EVENT_NAMES.accountConfirmed,
+      ACQUISITION_EVENT_NAMES.firstCompassView,
+      ACQUISITION_EVENT_NAMES.firstResearchAction,
+    ]);
+    expect(mockPosthog.capture.mock.calls[2][1]).toMatchObject({
+      research_action: "company_opened", schema_version: "ua0.2-v2", within_24h_of_confirmation: true,
+    });
   });
 
   it("only identifies a valid opaque account id", async () => {
@@ -171,7 +230,11 @@ describe("acquisition analytics", () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-10-01T00:00:00Z"));
     writeAnalyticsConsent("accepted");
     await markSignupSubmitted("google");
-    await completePendingSignup("00000000-0000-4000-8000-000000000003");
+    await trackConfirmedAccount({
+      id: "00000000-0000-4000-8000-000000000003",
+      email_confirmed_at: new Date().toISOString(),
+      app_metadata: { provider: "google" },
+    });
 
     expect(
       await trackSevenDayReturn("00000000-0000-4000-8000-000000000003")

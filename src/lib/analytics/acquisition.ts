@@ -1,6 +1,7 @@
 "use client";
 
 import type { PostHog } from "posthog-js";
+import type { User } from "@supabase/supabase-js";
 import { readAnalyticsConsent } from "@/lib/analytics/consent";
 
 export const ACQUISITION_EVENT_NAMES = {
@@ -18,6 +19,7 @@ export type AcquisitionEventName =
   (typeof ACQUISITION_EVENT_NAMES)[keyof typeof ACQUISITION_EVENT_NAMES];
 export type AuthMethod = "email" | "google";
 export type ResearchAction = "company_opened" | "workspace_added";
+type Account = Pick<User, "id" | "app_metadata" | "confirmed_at" | "email_confirmed_at">;
 export type DeviceClass = "desktop" | "mobile" | "tablet";
 export type PathGroup =
   | "landing"
@@ -42,6 +44,7 @@ interface EventProperties {
   [ACQUISITION_EVENT_NAMES.firstCompassView]: Record<string, never>;
   [ACQUISITION_EVENT_NAMES.firstResearchAction]: {
     research_action: ResearchAction;
+    within_24h_of_confirmation: boolean;
   };
   [ACQUISITION_EVENT_NAMES.sevenDayReturn]: Record<string, never>;
 }
@@ -49,13 +52,12 @@ interface EventProperties {
 type DedupeScope = "session" | "visitor" | "none";
 
 const POSTHOG_EU_HOST = "https://eu.i.posthog.com";
-const SCHEMA_VERSION = "ua0.2-v1";
+const SCHEMA_VERSION = "ua0.2-v2";
 const ATTRIBUTION_KEY = "tickered_acquisition_attribution_v1";
-const PENDING_SIGNUP_KEY = "tickered_acquisition_pending_signup_v1";
 const ACCOUNT_CONFIRMED_AT_KEY = "tickered_acquisition_confirmed_at_v1";
 const DEDUPE_PREFIX = "tickered_acquisition_seen_v1";
 const ATTRIBUTION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-const PENDING_SIGNUP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const CONFIRMATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const allowedPostHogEvents = new Set<string>([
   ...Object.values(ACQUISITION_EVENT_NAMES),
@@ -67,11 +69,6 @@ interface Attribution {
   medium: string;
   campaign?: string;
   captured_at: string;
-}
-
-interface PendingSignup {
-  auth_method: AuthMethod;
-  submitted_at: string;
 }
 
 let posthogPromise: Promise<PostHog | null> | null = null;
@@ -157,6 +154,7 @@ async function getPostHog(): Promise<PostHog | null> {
   if (!token) return null;
   if (posthogPromise) {
     const posthog = await posthogPromise;
+    if (readAnalyticsConsent() !== "accepted") return null;
     if (posthog && !analyticsEnabled) {
       posthog.opt_in_capturing({ captureEventName: false });
       analyticsEnabled = true;
@@ -165,6 +163,10 @@ async function getPostHog(): Promise<PostHog | null> {
   }
 
   posthogPromise = import("posthog-js").then(({ default: posthog }) => {
+    if (readAnalyticsConsent() !== "accepted") {
+      posthogPromise = null;
+      return null;
+    }
     posthog.init(token, {
       api_host: POSTHOG_EU_HOST,
       defaults: "2026-05-30",
@@ -203,6 +205,9 @@ async function getPostHog(): Promise<PostHog | null> {
     posthog.opt_in_capturing({ captureEventName: false });
     analyticsEnabled = true;
     return posthog;
+  }).catch(() => {
+    posthogPromise = null;
+    return null;
   });
 
   return posthogPromise;
@@ -251,9 +256,8 @@ export async function trackAcquisitionEvent<Name extends AcquisitionEventName>(
 ): Promise<boolean> {
   if (typeof window === "undefined") return false;
   const posthog = await getPostHog();
-  if (!posthog) return false;
+  if (!posthog || readAnalyticsConsent() !== "accepted") return false;
 
-  const eventProperties = properties as Record<string, string>;
   const dedupe = options.dedupe ?? defaultDedupeScope[eventName];
   const dedupeKey = eventDedupeKey(eventName, dedupe);
   if (hasSeenEvent(dedupeKey, dedupe)) return false;
@@ -268,7 +272,7 @@ export async function trackAcquisitionEvent<Name extends AcquisitionEventName>(
     ...(attribution.campaign
       ? { acquisition_campaign: attribution.campaign }
       : {}),
-    ...eventProperties,
+    ...properties,
   });
   markEventSeen(dedupeKey, dedupe);
   return true;
@@ -277,7 +281,8 @@ export async function trackAcquisitionEvent<Name extends AcquisitionEventName>(
 export async function identifyAcquisitionUser(userId: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return false;
   const posthog = await getPostHog();
-  if (!posthog) return false;
+  if (!posthog || readAnalyticsConsent() !== "accepted") return false;
+  if (identifiedUserId === userId) return true;
   identifiedUserId = userId;
   posthog.identify(userId);
   return true;
@@ -300,68 +305,53 @@ export async function optOutAcquisitionAnalytics(): Promise<void> {
   if (!posthogPromise) return;
   const posthog = await posthogPromise;
   posthog?.opt_out_capturing();
+  identifiedUserId = null;
   analyticsEnabled = false;
 }
 
 export function markSignupSubmitted(authMethod: AuthMethod) {
-  if (
-    typeof window === "undefined" ||
-    readAnalyticsConsent() !== "accepted" ||
-    !process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN
-  ) {
-    return;
-  }
-
-  try {
-    const pending: PendingSignup = {
-      auth_method: authMethod,
-      submitted_at: new Date().toISOString(),
-    };
-    window.localStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify(pending));
-  } catch {
-    // Account confirmation can still be measured without anonymous stitching.
-  }
-
-  void trackAcquisitionEvent(
+  return trackAcquisitionEvent(
     ACQUISITION_EVENT_NAMES.signupSubmitted,
     { auth_method: authMethod }
   );
 }
 
-export async function completePendingSignup(userId: string) {
-  const identified = await identifyAcquisitionUser(userId);
-  if (!identified) return false;
+function recentConfirmation(user: Account) {
+  const confirmedAt = user.confirmed_at ?? user.email_confirmed_at;
+  if (!confirmedAt) return null;
+  const elapsed = Date.now() - Date.parse(confirmedAt);
+  return elapsed >= 0 && elapsed <= CONFIRMATION_WINDOW_MS ? confirmedAt : null;
+}
 
-  try {
-    const stored = window.localStorage.getItem(PENDING_SIGNUP_KEY);
-    if (!stored) return false;
-    const pending = JSON.parse(stored) as PendingSignup;
-    const submittedAt = new Date(pending?.submitted_at).getTime();
-    if (
-      !pending ||
-      !["email", "google"].includes(pending.auth_method) ||
-      !Number.isFinite(submittedAt) ||
-      Date.now() - submittedAt > PENDING_SIGNUP_MAX_AGE_MS
-    ) {
-      window.localStorage.removeItem(PENDING_SIGNUP_KEY);
-      return false;
-    }
+// Confirmation can happen in another browser. A signup click alone is never evidence.
+export async function trackConfirmedAccount(user: Account) {
+  if (!(await identifyAcquisitionUser(user.id))) return false;
+  const method = user.app_metadata.provider;
+  const confirmedAt = recentConfirmation(user);
+  if (!confirmedAt || (method !== "email" && method !== "google")) return false;
 
-    const captured = await trackAcquisitionEvent(
-      ACQUISITION_EVENT_NAMES.accountConfirmed,
-      { auth_method: pending.auth_method }
-    );
-    if (captured) {
-      window.localStorage.removeItem(PENDING_SIGNUP_KEY);
+  const captured = await trackAcquisitionEvent(
+    ACQUISITION_EVENT_NAMES.accountConfirmed,
+    { auth_method: method }
+  );
+  if (captured) {
+    try {
       window.localStorage.setItem(
-        `${ACCOUNT_CONFIRMED_AT_KEY}:${userId}`,
-        new Date().toISOString()
+        `${ACCOUNT_CONFIRMED_AT_KEY}:${user.id}`, confirmedAt
       );
+    } catch {
+      // The return milestone requires storage, but confirmation already succeeded.
     }
-    return captured;
-  } catch {
-    return false;
   }
+  return captured;
+}
+
+export async function trackFirstResearchAction(user: Account | null, action: ResearchAction) {
+  if (!user || !(await identifyAcquisitionUser(user.id))) return false;
+  return trackAcquisitionEvent(ACQUISITION_EVENT_NAMES.firstResearchAction, {
+    research_action: action,
+    within_24h_of_confirmation: recentConfirmation(user) !== null,
+  });
 }
 
 export async function trackSevenDayReturn(userId: string) {
