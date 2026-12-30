@@ -37,18 +37,9 @@ describe("acquisition funnel baseline contract", () => {
     expect(authForm).toContain('password_label: "Create a Password"');
   });
 
-  it("freezes the current destination hand-offs", () => {
+  it("sends authenticated landing visitors to Compass", () => {
     const landing = readSource("src/app/page.tsx");
-    const authForm = readSource("src/app/auth/AuthForm.tsx");
-    const completeProfile = readSource(
-      "src/app/auth/complete-profile/page.tsx"
-    );
-
     expect(landing).toContain('router.push("/compass")');
-    expect(authForm).toContain(
-      'redirectTo={`${process.env.NEXT_PUBLIC_BASE_URL}/auth/callback`}'
-    );
-    expect(completeProfile).toContain("router.push('/workspace')");
   });
 
   it("freezes pathname-only preservation for protected-route redirects", () => {
@@ -68,22 +59,12 @@ describe("acquisition funnel baseline contract", () => {
     const analyticsProvider = readSource(
       "src/components/providers/AcquisitionAnalytics.tsx"
     );
-    const compass = readSource("src/app/compass/page.tsx");
-    const company = readSource("src/app/symbol/[ticker]/page.tsx");
 
     expect(landing).toContain("ACQUISITION_EVENT_NAMES.signupCtaClicked");
     expect(header).toContain("ACQUISITION_EVENT_NAMES.signupCtaClicked");
     expect(demo).toContain("ACQUISITION_EVENT_NAMES.signupCtaClicked");
     expect(authForm).toContain("ACQUISITION_EVENT_NAMES.signupFormViewed");
     expect(authForm).toContain("markSignupSubmitted");
-    expect(analyticsProvider).toContain("completePendingSignup");
-    expect(analyticsProvider).toContain(
-      "ACQUISITION_EVENT_NAMES.firstCompassView"
-    );
-    expect(analyticsProvider).toContain(
-      "ACQUISITION_EVENT_NAMES.firstResearchAction"
-    );
-    expect(compass).toContain('research_action: "workspace_added"');
-    expect(company).toContain('research_action: "workspace_added"');
+    expect(analyticsProvider).toContain("trackConfirmedAccount");
   });
 });

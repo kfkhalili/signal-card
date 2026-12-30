@@ -1,7 +1,8 @@
 // src/hooks/useWorkspaceManager.ts
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useEffectEvent } from "react";
+import { trackFirstResearchAction } from "@/lib/analytics/acquisition";
 import { arrayMove } from "@dnd-kit/sortable";
 import { type DragEndEvent } from "@dnd-kit/core";
 import useLocalStorage from "@/hooks/use-local-storage";
@@ -92,7 +93,7 @@ const getConcreteCardData = (card: DisplayableCard): ConcreteCardData => {
 };
 
 export function useWorkspaceManager() {
-  const { supabase } = useAuth();
+  const { supabase, user } = useAuth();
 
   const [rawCardsFromStorage, setCardsInLocalStorage] =
     useLocalStorage<StoredCardRawArray>(
@@ -155,8 +156,15 @@ export function useWorkspaceManager() {
     return cardsToSort;
   }, [activeCards, sortConfig]);
 
+  const previousCount = useRef(activeCards.length);
+  const recordWorkspaceAdd = useEffectEvent(() => {
+    void trackFirstResearchAction(user, "workspace_added");
+  });
   useEffect(() => {
-    setCardsInLocalStorage(activeCards as unknown as StoredCardRawArray);
+    const added = activeCards.length > previousCount.current;
+    previousCount.current = activeCards.length;
+    const saved = setCardsInLocalStorage(activeCards as unknown as StoredCardRawArray);
+    if (added && saved) recordWorkspaceAdd();
   }, [activeCards, setCardsInLocalStorage]);
 
 

@@ -25,10 +25,7 @@ import { useSymbolAnalysisData } from "@/hooks/useSymbolAnalysisData";
 import { MetricRow } from "@/components/symbol/MetricRow";
 import { ScorecardItem } from "@/components/symbol/ScorecardItem";
 import { formatDistanceToNow } from "date-fns";
-import {
-  ACQUISITION_EVENT_NAMES,
-  trackAcquisitionEvent,
-} from "@/lib/analytics/acquisition";
+import { useResearchView } from "@/hooks/useResearchView";
 
 import { formatFinancialValue } from "@/lib/formatters";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
@@ -147,6 +144,10 @@ export default function SymbolAnalysisPage() {
     gradesHistorical,
     analystPriceTargets,
   } = useSymbolAnalysisData(ticker);
+  useResearchView(
+    "company",
+    hasMounted && symbolValid === true && Option.isSome(profile) && profile.value.symbol === ticker
+  );
 
   const formatFreshness = (dateVal: string | number | null | undefined) => {
     if (!dateVal) return "Unknown";
@@ -748,10 +749,6 @@ export default function SymbolAnalysisPage() {
     setAddingToWorkspace(true);
     try {
       await addCard(ticker, relevantCardTypes);
-      await trackAcquisitionEvent(
-        ACQUISITION_EVENT_NAMES.firstResearchAction,
-        { research_action: "workspace_added" }
-      );
     } finally {
       setAddingToWorkspace(false);
     }

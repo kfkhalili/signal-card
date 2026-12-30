@@ -5,8 +5,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   ACQUISITION_EVENT_NAMES,
-  completePendingSignup,
-  identifyAcquisitionUser,
+  trackConfirmedAccount,
   optOutAcquisitionAnalytics,
   resetAcquisitionIdentity,
   trackAcquisitionEvent,
@@ -26,21 +25,8 @@ export function AcquisitionAnalytics() {
     if (readAnalyticsConsent() !== "accepted" || isLoading) return;
 
     if (user) {
-      await identifyAcquisitionUser(user.id);
-      await completePendingSignup(user.id);
+      await trackConfirmedAccount(user);
       await trackSevenDayReturn(user.id);
-
-      if (pathname === "/compass") {
-        await trackAcquisitionEvent(
-          ACQUISITION_EVENT_NAMES.firstCompassView,
-          {}
-        );
-      } else if (/^\/symbol\/[^/]+$/.test(pathname)) {
-        await trackAcquisitionEvent(
-          ACQUISITION_EVENT_NAMES.firstResearchAction,
-          { research_action: "company_opened" }
-        );
-      }
       return;
     }
 

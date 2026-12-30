@@ -14,7 +14,6 @@ type ProfileUpdateResponse = {
 };
 
 const mockUseAuth = jest.fn();
-const mockPush = jest.fn();
 const mockRefresh = jest.fn();
 const mockReplace = jest.fn();
 const mockMaybeSingle = jest.fn<() => Promise<ProfileUpdateResponse>>();
@@ -28,7 +27,6 @@ jest.mock("@/contexts/AuthContext", () => ({
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({
-    push: mockPush,
     refresh: mockRefresh,
     replace: mockReplace,
   }),
@@ -68,7 +66,12 @@ describe("profile completion", () => {
     });
   });
 
-  it("navigates only after confirming the profile row was updated", async () => {
+  it.each([
+    ["", "/compass"],
+    ["?next=/symbol/DEMO", "/symbol/DEMO"],
+    ["?next=https://other.test", "/compass"],
+  ])("continues after a verified save (%s)", async (search, expected) => {
+    window.history.replaceState({}, "", "/auth/complete-profile" + search);
     mockMaybeSingle.mockResolvedValue({
       data: { id: "user-1", is_profile_complete: true },
       error: null,
@@ -78,7 +81,7 @@ describe("profile completion", () => {
     submitProfile();
 
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith("/workspace");
+      expect(mockReplace).toHaveBeenCalledWith(expected);
       expect(mockRefresh).toHaveBeenCalled();
       expect(
         (screen.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
@@ -102,7 +105,7 @@ describe("profile completion", () => {
           .disabled
       ).toBe(false);
     });
-    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it("shows a useful message when the username is already taken", async () => {

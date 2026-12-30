@@ -2,6 +2,7 @@ import { type EmailOtpType } from '@supabase/supabase-js'
 import { fromPromise } from 'neverthrow'
 import { type NextRequest, NextResponse } from 'next/server'
 import { createSupabaseRouteHandlerClient } from '@/lib/supabase/server'
+import { authDestination } from '@/lib/auth/destination'
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
@@ -12,14 +13,14 @@ export async function GET(request: NextRequest) {
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
   if (!supabaseUrl || !supabaseAnonKey) {
-    const redirectUrl = request.nextUrl.clone()
-    redirectUrl.pathname = '/auth/auth-error'
+    const redirectUrl = new URL('/auth/auth-error', request.url)
     redirectUrl.searchParams.set('error', 'Server configuration error.')
     return NextResponse.redirect(redirectUrl)
   }
 
   if (token_hash && type) {
-    const response = NextResponse.redirect(new URL('/auth/complete-profile', request.url));
+    const next = authDestination(searchParams.get('next'));
+    const response = NextResponse.redirect(new URL(next, request.url));
     const supabase = createSupabaseRouteHandlerClient({ request, response });
 
     const verifyResult = await fromPromise(
@@ -41,8 +42,7 @@ export async function GET(request: NextRequest) {
   }
 
   // return the user to an error page with some instructions
-  const redirectUrl = request.nextUrl.clone()
-  redirectUrl.pathname = '/auth/auth-error'
+  const redirectUrl = new URL('/auth/auth-error', request.url)
   redirectUrl.searchParams.set('error', 'Invalid token or link expired.')
   return NextResponse.redirect(redirectUrl)
 }

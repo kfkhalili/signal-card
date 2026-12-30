@@ -163,7 +163,7 @@ test.describe("unauthenticated acquisition baseline", () => {
     });
   }
 
-  for (const protectedPath of ["/compass", "/symbol", "/workspace"]) {
+  for (const protectedPath of ["/compass", "/symbol", "/symbol/DEMO", "/workspace"]) {
     test(`${protectedPath} redirects to auth and preserves its pathname`, async ({
       page,
     }) => {
