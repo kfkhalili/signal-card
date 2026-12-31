@@ -68,6 +68,7 @@ interface UseStockDataProps {
   onExchangeStatusUpdate?: (status: ExchangeMarketStatusRecord) => void;
   onFinancialStatementUpdate?: (statement: FinancialStatementDBRow) => void;
   onRatiosTTMUpdate?: (ratios: RatiosTtmDBRow) => void;
+  onRatiosTTMUnavailable?: () => void;
   onDividendHistoryUpdate?: (dividend: DividendHistoryDBRow) => void;
   onRevenueSegmentationUpdate?: (segmentation: RevenueProductSegmentationDBRow) => void;
   onGradesHistoricalUpdate?: (grades: GradesHistoricalDBRow) => void;
@@ -301,6 +302,7 @@ export function useStockData({
   onExchangeStatusUpdate,
   onFinancialStatementUpdate,
   onRatiosTTMUpdate,
+  onRatiosTTMUnavailable,
   onDividendHistoryUpdate,
   onRevenueSegmentationUpdate,
   onGradesHistoricalUpdate,
@@ -655,7 +657,7 @@ export function useStockData({
     supabaseClient,
   ]);
 
-  const fetchInitialData = useCallback(async (): Promise<Result<void, Error>> => {
+  const fetchInitialData = useCallback(async (signal: AbortSignal): Promise<Result<void, Error>> => {
     if (!isMountedRef.current || !supabaseClient || !symbol) {
       return ok(undefined);
     }
@@ -761,11 +763,13 @@ export function useStockData({
         supabaseClient,
         symbol
       );
-      if (!isMountedRef.current) return ok(undefined);
+      if (!isMountedRef.current || signal.aborted) return ok(undefined);
       ratiosResult.match(
         (ratiosOption) => {
-          if (Option.isSome(ratiosOption) && onRatiosTTMUpdate) {
+          if (Option.isSome(ratiosOption)) {
             onRatiosTTMUpdate(ratiosOption.value);
+          } else {
+            onRatiosTTMUnavailable?.();
           }
         },
         (error) => {
@@ -773,6 +777,7 @@ export function useStockData({
             `[useStockData ${symbol}] Error fetching initial ratios TTM:`,
             error
           );
+          onRatiosTTMUnavailable?.();
         }
       );
     }
@@ -942,6 +947,7 @@ export function useStockData({
     onExchangeStatusUpdate,
     onFinancialStatementUpdate,
     onRatiosTTMUpdate,
+    onRatiosTTMUnavailable,
     onDividendHistoryUpdate,
     onRevenueSegmentationUpdate,
     onGradesHistoricalUpdate,
@@ -952,7 +958,8 @@ export function useStockData({
   ]);
 
   useEffect(() => {
-    void fetchInitialData().then((result) => {
+    const controller = new AbortController();
+    void fetchInitialData(controller.signal).then((result) => {
       result.match(
         () => {
           // Success - all data fetched and handled internally
@@ -965,6 +972,7 @@ export function useStockData({
         }
       );
     });
+    return () => controller.abort();
   }, [symbol, supabaseClient, fetchInitialData]);
 
   // Extract values for stable dependency comparison

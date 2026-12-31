@@ -7,6 +7,7 @@ import { describe, it, expect } from '@jest/globals';
 import { Option } from 'effect';
 import {
   calculateROIC,
+  calculateGrossMargin,
   calculateFCFYield,
   calculateNetDebtToEbitda,
   calculateAltmanZScore,
@@ -17,6 +18,22 @@ import type { Database } from '@/lib/supabase/database.types';
 type FinancialStatementDBRow = Database['public']['Tables']['financial_statements']['Row'];
 
 describe('Financial Calculations', () => {
+  describe('calculateGrossMargin', () => {
+    it.each([
+      [{ revenue: 200, grossProfit: 80 }, 0.4],
+      [{ revenue: 300, grossProfit: 105 }, 0.35],
+      [{ revenue: 100, grossProfit: 0 }, 0],
+      [{ revenue: 100, grossProfit: -10 }, -0.1],
+      [{ revenue: 100 }, null],
+      [{ revenue: 100, grossProfit: null }, null],
+      [{ revenue: 0, grossProfit: 10 }, null],
+      [{ revenue: Infinity, grossProfit: 10 }, null],
+      [null, null],
+    ])('computes a same-period ratio for %j', (income, expected) => {
+      expect(Option.getOrNull(calculateGrossMargin(income))).toBe(expected);
+    });
+  });
+
   describe('calculateNetDebtToEbitda', () => {
     it('should calculate Net Debt/EBITDA correctly', () => {
       const statement: Partial<FinancialStatementDBRow> = {
