@@ -21,7 +21,13 @@ export function useSymbolAnalysisData(ticker: string) {
   const [symbolValid, setSymbolValid] = useState<boolean | null>(null); // null = checking, true = valid, false = invalid
   const [profile, setProfile] = useState<Option.Option<ProfileDBRow>>(Option.none());
   const [quote, setQuote] = useState<Option.Option<Database["public"]["Tables"]["live_quote_indicators"]["Row"]>>(Option.none());
-  const [ratios, setRatios] = useState<Option.Option<RatiosTtmDBRow>>(Option.none());
+  // An absent response is pending. A settled request may have no row.
+  const [ratioResult, setRatioResult] = useState<{ symbol: string; row: RatiosTtmDBRow | null }>();
+  const ratiosLoading = ratioResult?.symbol !== ticker;
+  const ratios = Option.fromNullable(ratiosLoading ? null : ratioResult.row);
+  const grossMargin = Option.flatMap(ratios, ({ gross_profit_margin_ttm: margin }) =>
+    margin != null && Number.isFinite(margin) ? Option.some(margin) : Option.none<number>()
+  );
   const [insiderTransactions, setInsiderTransactions] = useState<InsiderTransactionsDBRow[]>([]);
   const [valuations, setValuations] = useState<ValuationsDBRow[]>([]);
   const [financialStatement, setFinancialStatement] = useState<Option.Option<FinancialStatementDBRow>>(Option.none());
@@ -40,8 +46,15 @@ export function useSymbolAnalysisData(ticker: string) {
   }, []);
 
   const handleRatiosUpdate = useCallback((ratiosData: RatiosTtmDBRow) => {
-    setRatios(Option.some(ratiosData));
-  }, []);
+    if (ratiosData.symbol === ticker) {
+      setRatioResult({ symbol: ticker, row: ratiosData });
+    }
+  }, [ticker]);
+
+  const handleRatiosUnavailable = useCallback(() => {
+    // A real-time row can arrive before an empty initial request settles.
+    setRatioResult(previous => previous?.symbol === ticker ? previous : { symbol: ticker, row: null });
+  }, [ticker]);
 
   const handleInsiderStatisticsUpdate = useCallback(() => {
     return null
@@ -131,6 +144,7 @@ export function useSymbolAnalysisData(ticker: string) {
     onProfileUpdate: handleProfileUpdate,
     onLiveQuoteUpdate: handleQuoteUpdate,
     onRatiosTTMUpdate: handleRatiosUpdate,
+    onRatiosTTMUnavailable: handleRatiosUnavailable,
     onInsiderTradingStatisticsUpdate: handleInsiderStatisticsUpdate,
     onInsiderTransactionsUpdate: handleInsiderTransactionsUpdate,
     onValuationsUpdate: handleValuationsUpdate,
@@ -405,6 +419,8 @@ export function useSymbolAnalysisData(ticker: string) {
     profile,
     quote,
     ratios,
+    ratiosLoading,
+    grossMargin,
     insiderTransactions,
     valuations,
     financialStatement,

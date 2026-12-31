@@ -22,6 +22,7 @@ import { useAddCardToWorkspace } from "@/hooks/useAddCardToWorkspace";
 import { useWorkspaceCards, removeSymbolFromWorkspace } from "@/hooks/useWorkspaceCards";
 import type { CardType } from "@/components/game/cards/base-card/base-card.types";
 import { useSymbolAnalysisData } from "@/hooks/useSymbolAnalysisData";
+import { GrossMargin } from "@/components/symbol/GrossMargin";
 import { MetricRow } from "@/components/symbol/MetricRow";
 import { ScorecardItem } from "@/components/symbol/ScorecardItem";
 import { formatDistanceToNow } from "date-fns";
@@ -31,6 +32,7 @@ import { formatFinancialValue } from "@/lib/formatters";
 import { useExchangeRate } from "@/hooks/useExchangeRate";
 import {
   calculateROIC,
+  calculateGrossMargin,
   calculateFCFYield,
   calculateNetDebtToEbitda,
   calculateAltmanZScore,
@@ -135,6 +137,8 @@ export default function SymbolAnalysisPage() {
     profile,
     quote,
     ratios,
+    ratiosLoading,
+    grossMargin,
     insiderTransactions,
     valuations,
     financialStatement,
@@ -302,10 +306,7 @@ export default function SymbolAnalysisPage() {
     return {
       roic,
       wacc,
-      grossMargin: Option.match(ratios, {
-        onNone: () => Option.none<number>(),
-        onSome: (r) => r.gross_profit_margin_ttm ? Option.some(r.gross_profit_margin_ttm) : Option.none<number>(),
-      }),
+      grossMargin,
       fcfYield,
       // Build ROIC history from multiple financial statements
       // Calculate ROIC for each statement and pair with WACC
@@ -591,7 +592,6 @@ export default function SymbolAnalysisPage() {
         const bal = fs.balance_sheet_payload as Record<string, unknown>;
         
         const revenue = (inc?.revenue as number) || 0;
-        const grossProfit = (inc?.grossProfit as number) || 0;
         const operatingIncome = (inc?.operatingIncome as number) || 0;
         const netIncome = (inc?.netIncome as number) || 0;
         const operatingCashFlow = (cf?.operatingCashFlow as number) || 0;
@@ -601,7 +601,7 @@ export default function SymbolAnalysisPage() {
         const netDebt = (bal?.netDebt as number) || 0;
         const netAssets = netDebt * -1;
 
-        const grossMargin = revenue > 0 ? grossProfit / revenue : 0;
+        const grossMargin = Option.getOrNull(calculateGrossMargin(inc));
         const operatingMargin = revenue > 0 ? operatingIncome / revenue : 0;
         const netMargin = revenue > 0 ? netIncome / revenue : 0;
         const operatingCashFlowMargin = revenue > 0 ? operatingCashFlow / revenue : 0;
@@ -1235,13 +1235,10 @@ export default function SymbolAnalysisPage() {
                   subtext="Return on Invested Capital"
                   highlight
                 />
-                <MetricRow
-                  label="Gross Margin"
-                  value={Option.match(qualityMetrics.grossMargin, {
-                    onNone: () => null,
-                    onSome: (m) => (m * 100).toFixed(1) + "%",
-                  })}
-                  subtext="Pricing Power"
+                <GrossMargin
+                  margin={Option.getOrNull(qualityMetrics.grossMargin)}
+                  loading={ratiosLoading}
+                  learnerId={user?.id}
                 />
                 <MetricRow
                   label="FCF Yield"

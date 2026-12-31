@@ -57,6 +57,16 @@ function safeExtractNumber(
   return Option.none();
 }
 
+/** Use figures from the same statement. Missing figures leave a gap in the chart. */
+export function calculateGrossMargin(income: unknown): Option.Option<number> {
+  const sales = safeExtractNumber(income, "revenue");
+  const profit = safeExtractNumber(income, "grossProfit");
+  if (Option.isNone(sales) || sales.value <= 0 || Option.isNone(profit)) {
+    return Option.none();
+  }
+  return Option.some(profit.value / sales.value);
+}
+
 /**
  * Calculates ROIC (Return on Invested Capital) from financial statements
  *
